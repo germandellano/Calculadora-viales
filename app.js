@@ -15,7 +15,7 @@ function result(){
   let valid=false;$('gross').textContent=current!==null?fmt(Number(current)):'—';
   $('origin').textContent=current===null?'':source==='OCR'?(streak<3?'Lectura provisional ('+streak+'/3). Verifica el ticket.':needsReview?'Lectura coincidente, pero dudosa. Verifica el ticket.':'3 lecturas coinciden. Verifica el ticket.'):'Entrada manual';
   $('net').textContent=$('volume').textContent='—';
-  if(current!==null&&configured()){try{const r=M.calc(Number(current),data.tara,data.density);$('net').textContent=fmt(r.net);$('volume').textContent=fmt(r.volume);valid=true;}catch(e){$('resultMsg').textContent=e.message;}}
+  if(current!==null&&configured()){try{const r=M.calc(Number(current),data.tara,data.density);$('net').textContent=fmt(r.net);$('volume').textContent=r.volume.toFixed(6);valid=true;}catch(e){$('resultMsg').textContent=e.message;}}
   $('pauseReading').textContent=frozen?'Reanudar lectura':'Pausar lectura';
   $('pauseReading').disabled=!frozen&&!valid;
   $('frozenLabel').hidden=!frozen;
@@ -23,7 +23,6 @@ function result(){
   $('settings').disabled=frozen;
   $('manual').disabled=frozen;
   $('start').disabled=active||starting||frozen;
-  for(const id of ['copyGross','copyNet','copyVolume','copyAll'])$(id).disabled=!(frozen&&valid);
 }
 function reset(){candidate=null;streak=0;current=null;source='';lastSeen=0;needsReview=true;result();}
 function openSettings(){if(frozen)return;paused=true;generation++;reset();$('tara').value=data.tara??'';$('density').value=data.density??'';$('settingsMsg').textContent='';$('dialog').showModal();}
@@ -33,7 +32,7 @@ function loadScript(url){return new Promise((ok,fail)=>{const s=document.createE
 async function initOCR(){if(worker)return worker;if(loading)return loading;loading=(async()=>{let response;try{response=await fetch(vendor+'tesseract.min.js');localMotor=response.ok&&/javascript|ecmascript|octet-stream/i.test(response.headers.get('content-type')||'');}catch(e){localMotor=false;}if(!localMotor&&!navigator.onLine)throw Error('Motor OCR no disponible sin conexión.');await loadScript(localMotor?vendor+'tesseract.min.js':CDN+'tesseract.js@6.0.1/dist/tesseract.min.js');const opts=localMotor?{workerPath:vendor+'worker.min.js',corePath:vendor,langPath:vendor.replace(/\/$/,''),workerBlobURL:false}:{workerPath:CDN+'tesseract.js@6.0.1/dist/worker.min.js',corePath:CDN+'tesseract.js-core@6.0.0',langPath:CDN+'@tesseract.js-data/eng@1.0.0/4.0.0_best_int'};opts.logger=m=>{if(!worker&&m.status)status('Preparando OCR: '+m.status+' '+Math.round((m.progress||0)*100)+'%');};worker=await Tesseract.createWorker('eng',1,opts);await worker.setParameters({tessedit_pageseg_mode:Tesseract.PSM.SINGLE_LINE,tessedit_char_whitelist:'0123456789.,gG ',user_defined_dpi:'300'});return worker;})().catch(async e=>{if(worker){try{await worker.terminate();}catch{}worker=null;}throw e;}).finally(()=>loading=null);return loading;}
 function geometry(){const v=$('video'),box=$('cameraBox'),r=v.getBoundingClientRect(),b=box.getBoundingClientRect(),w=v.videoWidth,h=v.videoHeight;if(!w||!h||!r.width||!r.height)return null;const scale=Math.min(r.width/w,r.height/h),dw=w*scale,dh=h*scale;const sw=Math.round(w*.82),sh=Math.round(Math.min(h*.075,w*.14)),sx=Math.round((w-sw)/2),sy=Math.round((h-sh)/2);Object.assign($('target').style,{display:'block',left:(r.left-b.left+(r.width-dw)/2+sx*scale)+'px',top:(r.top-b.top+(r.height-dh)/2+sy*scale)+'px',width:sw*scale+'px',height:sh*scale+'px'});return {sx,sy,sw,sh};}
 new ResizeObserver(()=>{if(active)geometry();}).observe($('cameraBox'));
-async function start(){if(active||starting||frozen)return;if(!configured()){openSettings();return;}if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia){status('La cámara necesita una página HTTPS (o localhost en este mismo dispositivo).');return;}starting=true;manualMode=false;$('start').disabled=true;try{status('Solicitando cámara…');stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});$('video').srcObject=stream;$('video').hidden=false;$('placeholder').hidden=true;await $('video').play();active=true;generation++;geometry();$('stop').disabled=false;const track=stream.getVideoTracks()[0];$('torch').disabled=!track.getCapabilities?.().torch;track.onended=()=>stop('La cámara se desconectó.');status('Cargando motor OCR…');await initOCR();if(active)status('Apunta a una sola línea de peso (OCR v3.0).');}catch(e){stop('No se pudo iniciar: '+(e.message||e));}finally{starting=false;result();}}
+async function start(){if(active||starting||frozen)return;if(!configured()){openSettings();return;}if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia){status('La cámara necesita una página HTTPS (o localhost en este mismo dispositivo).');return;}starting=true;manualMode=false;$('start').disabled=true;try{status('Solicitando cámara…');stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});$('video').srcObject=stream;$('video').hidden=false;$('placeholder').hidden=true;await $('video').play();active=true;generation++;geometry();$('stop').disabled=false;const track=stream.getVideoTracks()[0];$('torch').disabled=!track.getCapabilities?.().torch;track.onended=()=>stop('La cámara se desconectó.');status('Cargando motor OCR…');await initOCR();if(active)status('Apunta a una sola línea de peso (OCR v3.2).');}catch(e){stop('No se pudo iniciar: '+(e.message||e));}finally{starting=false;result();}}
 function stop(message='Cámara apagada.'){active=false;manualMode=false;generation++;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('video').srcObject=null;$('video').hidden=true;$('placeholder').hidden=false;$('target').style.display='none';$('stop').disabled=true;$('start').disabled=starting;$('torch').disabled=true;torchOn=false;$('torch').textContent='Linterna';if(!frozen)reset();else result();status(frozen?'Lectura pausada. '+message:message);}
 $('start').onclick=start;$('stop').onclick=()=>stop();$('torch').onclick=async()=>{try{const track=stream.getVideoTracks()[0];await track.applyConstraints({advanced:[{torch:!torchOn}]});torchOn=!torchOn;$('torch').textContent=torchOn?'Apagar luz':'Linterna';}catch(e){status('La linterna no está disponible.');}};
 // OCR v2: crop a single line, stretch grayscale contrast, add a white border.
@@ -80,14 +79,14 @@ async function scan(){
     else{streak=Math.min(3,streak+1);needsReview=needsReview||doubtful;}
     current=value;source='OCR';lastSeen=performance.now();
     if(streak<3)status('Resultado provisional · verificando '+streak+'/3: '+value+' g');
-    else if(needsReview)status('3 lecturas coinciden. Confianza baja o unidad ausente: comprueba el peso y la g en el ticket antes de copiar.');
+    else if(needsReview)status('3 lecturas coinciden. Confianza baja o unidad ausente: comprueba el peso y la g en el ticket antes de utilizar el resultado.');
     else status('Lectura estable. Puedes pausar y verificar.');
     result();
   }catch(e){if(gen===generation){reset();status('Error OCR: '+e.message);}}
   finally{busy=false;}
 }
 setInterval(()=>{if(!frozen&&current!==null&&source==='OCR'&&performance.now()-lastSeen>12000)reset();scan();},650);
-$('manual').onclick=()=>{if(frozen)return;const text=$('manualInput').value.trim().replace(',','.');if(!/^\d{1,6}\.\d{4}$/.test(text)){ $('resultMsg').textContent='Introduce el peso con cuatro decimales, por ejemplo 17.7007.';return;}if(!configured()){openSettings();return;}manualMode=true;generation++;reset();current=text;source='Manual';$('resultMsg').textContent='Entrada manual: verifica el peso antes de copiar.';result();};
+$('manual').onclick=()=>{if(frozen)return;const text=$('manualInput').value.trim().replace(',','.');if(!/^\d{1,6}\.\d{4}$/.test(text)){ $('resultMsg').textContent='Introduce el peso con cuatro decimales, por ejemplo 17.7007.';return;}if(!configured()){openSettings();return;}manualMode=true;generation++;reset();current=text;source='Manual';$('resultMsg').textContent='Entrada manual: verifica el peso antes de utilizar el resultado.';result();};
 $('pauseReading').onclick=async()=>{
   if(frozen){
     frozen=false;manualMode=false;generation++;reset();$('raw').textContent='—';$('manualInput').value='';$('resultMsg').textContent='';
@@ -100,20 +99,11 @@ $('pauseReading').onclick=async()=>{
   if(source==='OCR'){
     const img=$('frozenCrop');img.width=preview.width;img.height=preview.height;img.getContext('2d').drawImage(preview,0,0);
   }
-  $('resultMsg').textContent='Comprueba el peso y su unidad en el ticket antes de copiar.';
+  $('resultMsg').textContent='Comprueba el peso y su unidad en el ticket antes de utilizar el resultado.';
   status('Lectura pausada. La cámara no actualizará los valores.');result();
 };
-async function copyResult(kind){
-  if(!frozen||current===null)return;
-  const c=M.calc(Number(current),data.tara,data.density);
-  const values={gross:fmt(Number(current)),net:fmt(c.net),volume:fmt(c.volume)};
-  const value=kind==='all'?`Peso bruto: ${values.gross} g\nPeso neto: ${values.net} g\nVolumen: ${values.volume} mL`:values[kind];
-  try{await navigator.clipboard.writeText(value);$('resultMsg').textContent='Copiado al portapapeles. Verifica contra el ticket.';}
-  catch(e){$('resultMsg').textContent='No se pudo copiar automáticamente. Selecciona el número manteniéndolo pulsado.';}
-}
-for(const [id,kind] of [['copyGross','gross'],['copyNet','net'],['copyVolume','volume'],['copyAll','all']])$(id).onclick=()=>copyResult(kind);
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&active)stop('Cámara detenida al salir de la pantalla.');});window.addEventListener('pagehide',()=>{if(stream)stream.getTracks().forEach(t=>t.stop());});
 let swReady=null;if('serviceWorker'in navigator&&isSecureContext&&location.protocol!=='file:'){swReady=navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).catch(()=>null);}
 $('prepare').onclick=async()=>{const p=$('offline');$('prepare').disabled=true;try{if(!swReady||!await swReady)throw Error('Abre la app desde HTTPS para activar la caché.');const cache=await caches.open('viales-assets-v1');let count=0;for(const file of assets){const url=vendor+file;const r=await fetch(url,{cache:'reload'});if(!r.ok||/text\/html/i.test(r.headers.get('content-type')||''))throw Error('Falta '+file+' en la carpeta vendor. Consulta la guía.');await cache.put(url,r);p.textContent='Guardando motor OCR: '+(++count)+'/'+assets.length;}p.textContent='Archivos OCR guardados. Cierra, activa modo avión y vuelve a abrir para verificar la cámara y el OCR.';}catch(e){p.textContent=e.message;}finally{$('prepare').disabled=false;}};
 render();
-const versionNote=document.createElement('div');versionNote.textContent='Versión 3.0 · Lectura pausada';document.querySelector('footer').append(versionNote);
+const versionNote=document.createElement('div');versionNote.textContent='Versión 3.2 · Lectura pausada';document.querySelector('footer').append(versionNote);
