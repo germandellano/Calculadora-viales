@@ -1,7 +1,7 @@
 'use strict';
 // The deployment workflow replaces the vendor cache name; retain existing OCR files.
 const CACHE='viales-assets-v1';
-const SHELL='viales-shell-ocr-2.2';
+const SHELL='viales-shell-ocr-3.0';
 const scope=self.registration.scope;
 const shell=['./index.html','./logic.js','./app.js','./manifest.webmanifest','./icon-192.png','./icon-512.png'].map(p=>new URL(p,scope).href);
 self.addEventListener('install',event=>event.waitUntil((async()=>{
